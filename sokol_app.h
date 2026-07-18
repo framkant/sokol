@@ -6390,7 +6390,18 @@ static void _sapp_gl_make_current(void) {
 #if defined(_SAPP_IOS)
 
 _SOKOL_PRIVATE NSInteger _sapp_ios_max_fps(void) {
-    return _sapp.ios.window.windowScene.screen.maximumFramesPerSecond;
+    // windowScene can be nil during app bring-up (observed with a
+    // portrait-only app: the display link is started before the scene is
+    // attached) — 0 here would seed a 1/0 frame duration and an invalid
+    // CAFrameRateRange
+    NSInteger fps = _sapp.ios.window.windowScene.screen.maximumFramesPerSecond;
+    if (fps <= 0) {
+        fps = UIScreen.mainScreen.maximumFramesPerSecond;
+    }
+    if (fps <= 0) {
+        fps = 60;
+    }
+    return fps;
 }
 
 #if defined(SOKOL_METAL)
@@ -6673,6 +6684,12 @@ _SOKOL_PRIVATE void _sapp_ios_touch_event(sapp_event_type type, NSSet<UITouch *>
 
 _SOKOL_PRIVATE void _sapp_ios_update_dimensions(void) {
     CGRect screen_rect = _sapp.ios.window.windowScene.screen.bounds;
+    if ((screen_rect.size.width <= 0.0) || (screen_rect.size.height <= 0.0)) {
+        // scene not attached (bring-up / transition): keep the current
+        // framebuffer instead of collapsing the drawable size to zero,
+        // which wedges the CAMetalLayer pool (nextDrawable nil forever)
+        return;
+    }
     _sapp.window_width = _sapp_roundf_gzero(screen_rect.size.width);
     _sapp.window_height = _sapp_roundf_gzero(screen_rect.size.height);
     #if defined(SOKOL_METAL)
