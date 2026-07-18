@@ -5068,7 +5068,19 @@ _SOKOL_PRIVATE void _sapp_vk_frame(void) {
 #define _SAPP_MACOS_MTL_OBSCURED_FRAME_DURATION_IN_SECONDS (0.0166667)
 
 _SOKOL_PRIVATE NSInteger _sapp_macos_max_fps(void) {
-    return [NSScreen.mainScreen maximumFramesPerSecond];
+    // max over ALL screens, not mainScreen: the display link's preferred
+    // frame-rate range is set once at creation, and pinning it to the
+    // launch-time main screen caps a window later moved to (or opened on) a
+    // faster display — e.g. a 120 Hz ProMotion panel next to a 60 Hz main
+    // screen runs at 60. The link tracks the view's actual display, so a
+    // higher preferred range clamps correctly on slower panels.
+    NSInteger max_fps = 60;
+    for (NSScreen* s in NSScreen.screens) {
+        if (s.maximumFramesPerSecond > max_fps) {
+            max_fps = s.maximumFramesPerSecond;
+        }
+    }
+    return max_fps;
 }
 
 #if defined(SOKOL_METAL)

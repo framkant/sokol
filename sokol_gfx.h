@@ -5386,6 +5386,15 @@ SOKOL_GFX_API_DECL const void* sg_mtl_command_queue(void);
 // enforces a strictly periodic drawable release schedule (Apple's mechanism
 // for consistent frame delivery). 0 (the default) restores plain presents.
 SOKOL_GFX_API_DECL void sg_mtl_present_min_duration(double seconds);
+// Metal: one-shot explicit present time for the NEXT swapchain pass
+// (presentDrawable:atTime:) — pins the present to a specific host-time
+// vsync slot instead of ASAP scheduling; cleared after use, re-arm each
+// frame. Takes precedence over sg_mtl_present_min_duration.
+SOKOL_GFX_API_DECL void sg_mtl_present_at_time(double when);
+// Metal: __bridge-casted MTLCommandBuffer of the CURRENT frame (zero outside
+// begin/commit) — lets the host attach completion handlers, e.g. for
+// GPUStartTime/GPUEndTime frame timing.
+SOKOL_GFX_API_DECL const void* sg_mtl_frame_command_buffer(void);
 // Metal: get internal __bridge-casted buffer resource objects
 SOKOL_GFX_API_DECL sg_mtl_buffer_info sg_mtl_query_buffer_info(sg_buffer buf);
 // Metal: get internal __bridge-casted image resource objects
@@ -16277,6 +16286,7 @@ _SOKOL_PRIVATE void _sg_mtl_begin_pass(const sg_pass* pass, const _sg_attachment
 }
 
 static double _sg_mtl_present_min_dur;   // see sg_mtl_present_min_duration()
+static double _sg_mtl_present_at;        // see sg_mtl_present_at_time()
 
 _SOKOL_PRIVATE void _sg_mtl_end_pass(const _sg_attachments_ptrs_t* atts) {
     _SOKOL_UNUSED(atts);
@@ -16292,7 +16302,11 @@ _SOKOL_PRIVATE void _sg_mtl_end_pass(const _sg_attachments_ptrs_t* atts) {
     }
     // if this is a swapchain pass, present the drawable
     if (nil != _sg.mtl.cur_drawable) {
-        if (_sg_mtl_present_min_dur > 0.0) {
+        if (_sg_mtl_present_at > 0.0) {
+            [_sg.mtl.cmd_buffer presentDrawable:_sg.mtl.cur_drawable
+                                         atTime:_sg_mtl_present_at];
+            _sg_mtl_present_at = 0.0;   // one-shot: host re-arms per frame
+        } else if (_sg_mtl_present_min_dur > 0.0) {
             [_sg.mtl.cmd_buffer presentDrawable:_sg.mtl.cur_drawable
                            afterMinimumDuration:_sg_mtl_present_min_dur];
         } else {
@@ -26486,6 +26500,26 @@ SOKOL_API_IMPL void sg_mtl_present_min_duration(double seconds) {
         _sg_mtl_present_min_dur = seconds > 0.0 ? seconds : 0.0;
     #else
         _SOKOL_UNUSED(seconds);
+    #endif
+}
+
+SOKOL_API_IMPL void sg_mtl_present_at_time(double when) {
+    #if defined(SOKOL_METAL)
+        _sg_mtl_present_at = when > 0.0 ? when : 0.0;
+    #else
+        _SOKOL_UNUSED(when);
+    #endif
+}
+
+SOKOL_API_IMPL const void* sg_mtl_frame_command_buffer(void) {
+    #if defined(SOKOL_METAL)
+        if (nil != _sg.mtl.cmd_buffer) {
+            return (__bridge const void*) _sg.mtl.cmd_buffer;
+        } else {
+            return 0;
+        }
+    #else
+        return 0;
     #endif
 }
 
