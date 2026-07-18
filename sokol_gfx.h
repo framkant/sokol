@@ -5381,6 +5381,11 @@ SOKOL_GFX_API_DECL const void* sg_mtl_render_command_encoder(void);
 SOKOL_GFX_API_DECL const void* sg_mtl_compute_command_encoder(void);
 // Metal: return __bridge-casted MTLCommandQueue
 SOKOL_GFX_API_DECL const void* sg_mtl_command_queue(void);
+// Metal: when seconds > 0, swapchain passes present their drawable with
+// presentDrawable:afterMinimumDuration: instead of presentDrawable:, which
+// enforces a strictly periodic drawable release schedule (Apple's mechanism
+// for consistent frame delivery). 0 (the default) restores plain presents.
+SOKOL_GFX_API_DECL void sg_mtl_present_min_duration(double seconds);
 // Metal: get internal __bridge-casted buffer resource objects
 SOKOL_GFX_API_DECL sg_mtl_buffer_info sg_mtl_query_buffer_info(sg_buffer buf);
 // Metal: get internal __bridge-casted image resource objects
@@ -16271,6 +16276,8 @@ _SOKOL_PRIVATE void _sg_mtl_begin_pass(const sg_pass* pass, const _sg_attachment
     }
 }
 
+static double _sg_mtl_present_min_dur;   // see sg_mtl_present_min_duration()
+
 _SOKOL_PRIVATE void _sg_mtl_end_pass(const _sg_attachments_ptrs_t* atts) {
     _SOKOL_UNUSED(atts);
     if (nil != _sg.mtl.render_cmd_encoder) {
@@ -16285,7 +16292,12 @@ _SOKOL_PRIVATE void _sg_mtl_end_pass(const _sg_attachments_ptrs_t* atts) {
     }
     // if this is a swapchain pass, present the drawable
     if (nil != _sg.mtl.cur_drawable) {
-        [_sg.mtl.cmd_buffer presentDrawable:_sg.mtl.cur_drawable];
+        if (_sg_mtl_present_min_dur > 0.0) {
+            [_sg.mtl.cmd_buffer presentDrawable:_sg.mtl.cur_drawable
+                           afterMinimumDuration:_sg_mtl_present_min_dur];
+        } else {
+            [_sg.mtl.cmd_buffer presentDrawable:_sg.mtl.cur_drawable];
+        }
         _sg.mtl.cur_drawable = nil;
     }
 }
@@ -26466,6 +26478,14 @@ SOKOL_API_IMPL const void* sg_mtl_compute_command_encoder(void) {
         }
     #else
         return 0;
+    #endif
+}
+
+SOKOL_API_IMPL void sg_mtl_present_min_duration(double seconds) {
+    #if defined(SOKOL_METAL)
+        _sg_mtl_present_min_dur = seconds > 0.0 ? seconds : 0.0;
+    #else
+        _SOKOL_UNUSED(seconds);
     #endif
 }
 
